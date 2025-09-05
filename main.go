@@ -10,8 +10,7 @@ import (
 )
 
 const (
-	inputFilePath    = "messages.txt"
-	chunkSizeInBytes = 8
+	inputFilePath = "messages.txt"
 )
 
 func main() {
@@ -24,32 +23,47 @@ func main() {
 	fmt.Printf("Reading data from %s\n", inputFilePath)
 	fmt.Println("====================================")
 
-	currentLine := ""
-	for {
-		buffer := make([]byte, chunkSizeInBytes)
-		n, err := f.Read(buffer)
+	for line := range getLinesChannel(f) {
+		fmt.Printf("read: %s\n", line)
+	}
+}
 
-		// process any bytes we could read into buffer
-		if n > 0 {
-			str := string(buffer[:n])
-			parts := strings.Split(str, "\n")
-			for i := 0; i < len(parts)-1; i++ {
-				fmt.Printf("read: %s%s\n", currentLine, parts[i])
-				currentLine = ""
-			}
-			currentLine += parts[len(parts)-1]
-		}
+func getLinesChannel(f io.ReadCloser) <-chan string {
+	lines := make(chan string)
 
-		// then handle EOF/errors
-		if err != nil {
-			if currentLine != "" {
-				fmt.Printf("read: %s\n", currentLine)
+	go func() {
+		defer f.Close()
+		defer close(lines)
+
+		currentLine := ""
+		for {
+			buffer := make([]byte, 8)
+			n, err := f.Read(buffer)
+
+			// process any bytes we could read into buffer
+			if n > 0 {
+				str := string(buffer[:n])
+				parts := strings.Split(str, "\n")
+				for i := 0; i < len(parts)-1; i++ {
+					lines <- fmt.Sprintf("%s%s", currentLine, parts[i])
+					currentLine = ""
+				}
+				currentLine += parts[len(parts)-1]
 			}
-			if errors.Is(err, io.EOF) {
+
+			// then handle EOF/errors
+			if err != nil {
+				if currentLine != "" {
+					lines <- currentLine
+				}
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				fmt.Printf("error: %s\n", err.Error())
 				break
 			}
-			fmt.Printf("error: %s\n", err.Error())
-			break
 		}
-	}
+	}()
+
+	return lines
 }
